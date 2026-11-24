@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:myportofolio_mobile/main.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
 
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
+import 'package:provider/provider.dart';
+
 void main() {
   Future<void> tapVisible(WidgetTester tester, Finder target) async {
     await tester.ensureVisible(target);
@@ -56,7 +60,15 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     // Buka form langsung agar tes ini khusus memeriksa validasi dan dialog.
-    await tester.pumpWidget(const MaterialApp(home: ExperienceFormPage()));
+    final client = ApiClient();
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AuthState>(
+        create: (_) => AuthState(client),
+        child: const MaterialApp(home: ExperienceFormPage()),
+      ),
+    );
 
     Finder input(String label) => find.byWidgetPredicate(
       (widget) => widget is TextField && widget.decoration?.labelText == label,

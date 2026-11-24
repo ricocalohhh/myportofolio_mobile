@@ -3,6 +3,9 @@ import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
 
+import '../screens/project_list_screen.dart';
+import 'auth_guard.dart';
+
 class ItemCard extends StatelessWidget {
   final ItemHomepage item;
 
@@ -15,25 +18,34 @@ class ItemCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                content: Text('Kamu telah menekan tombol ${item.name}!'),
-              ),
-            );
+        onTap: () async {
+          switch (item.name) {
+            case 'Lihat Proyek':
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProjectListScreen()),
+              );
+              break;
 
-          if (item.name == 'Tambah Proyek') {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ProjectFormPage()),
-            );
-          } else if (item.name == 'Tambah Pengalaman') {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ExperienceFormPage()),
-            );
+            case 'Tambah Proyek':
+              final allowed = await ensureLoggedIn(context);
+              if (!allowed || !context.mounted) return;
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ProjectFormPage()),
+              );
+              break;
+
+            case 'Tambah Pengalaman':
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ExperienceFormPage()),
+              );
+              break;
+
+            case 'Logout':
+              await logoutWithFeedback(context);
+              break;
           }
         },
         child: Padding(

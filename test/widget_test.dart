@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myportofolio_mobile/main.dart';
-import 'package:myportofolio_mobile/screens/project_form.dart';
+import 'package:myportofolio_mobile/screens/login_screen.dart';
 
 void main() {
   testWidgets('Halaman menampilkan profil dan empat menu', (tester) async {
@@ -17,45 +16,32 @@ void main() {
     expect(find.text('Logout'), findsOneWidget);
   });
 
-  for (final label in ['Lihat Proyek', 'Logout']) {
-    testWidgets('$label menampilkan SnackBar yang sesuai', (tester) async {
-      await tester.pumpWidget(const MyApp());
-
-      final button = find.text(label);
-      await tester.ensureVisible(button);
-      await tester.tap(button);
-      await tester.pump();
-
-      expect(find.text('Kamu telah menekan tombol $label!'), findsOneWidget);
-
-      // Selesaikan durasi SnackBar sebelum tes berakhir.
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
-    });
-  }
-
-  testWidgets('Tambah Proyek membuka form dan Back kembali ke menu', (
+  testWidgets('Tambah Proyek meminta login saat belum ada sesi', (
     tester,
   ) async {
     await tester.pumpWidget(const MyApp());
 
-    final button = find.text('Tambah Proyek');
-    await tester.ensureVisible(button);
-    await tester.tap(button);
+    final card = find.text('Tambah Proyek');
+    await tester.ensureVisible(card);
+    await tester.tap(card);
     await tester.pumpAndSettle();
 
-    expect(find.byType(ProjectFormPage), findsOneWidget);
-    expect(find.text('Add Project Form'), findsOneWidget);
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('Username'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
 
-    // Mensimulasikan kembali melalui Navigator.
-    final context = tester.element(find.byType(ProjectFormPage));
-    Navigator.of(context).pop();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    expect(find.text('MyPortfolio'), findsOneWidget);
+  });
 
-    expect(find.byType(ProjectFormPage), findsNothing);
-    expect(find.text('Tambah Proyek'), findsOneWidget);
+  testWidgets('Logout memberi tahu jika belum ada sesi', (tester) async {
+    await tester.pumpWidget(const MyApp());
 
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
+    final card = find.text('Logout');
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pump();
+    expect(find.text('Kamu belum login.'), findsOneWidget);
   });
 }

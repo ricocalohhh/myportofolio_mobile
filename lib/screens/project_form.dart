@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
+
+import '../models/project.dart';
+import '../services/api_client.dart';
+import '../services/auth_state.dart';
+import '../widgets/auth_guard.dart';
+import '../widgets/left_drawer.dart';
 
 class ProjectFormPage extends StatefulWidget {
   const ProjectFormPage({super.key});
@@ -9,193 +15,150 @@ class ProjectFormPage extends StatefulWidget {
 }
 
 class _ProjectFormPageState extends State<ProjectFormPage> {
-  final _formKey = GlobalKey<FormState>();
-
-  String _projectName = '';
+  final _key = GlobalKey<FormState>();
+  String _title = '';
   String _description = '';
-  String _category = 'Web Development';
-  String _technologies = '';
-  String _projectLink = '';
+  String _tech = '';
+  String _url = '';
+  String _image = '';
+  bool _busy = false;
 
-  final List<String> _categories = [
-    'Web Development',
-    'Mobile Development',
-    'Machine Learning',
-    'Data Science',
-    'Other',
-  ];
-
-  InputDecoration _decoration(String label, String hint) {
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(5.0)),
+  Widget _field(
+    String label,
+    ValueChanged<String> save, {
+    bool url = false,
+    int? limit,
+    int lines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextFormField(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+        maxLines: lines,
+        keyboardType: url ? TextInputType.url : null,
+        onSaved: (v) => save((v ?? '').trim()),
+        validator: (value) {
+          final text = (value ?? '').trim();
+          if (text.isEmpty) return url ? null : '$label wajib diisi.';
+          if (limit != null && text.runes.length > limit) {
+            return 'Maksimal $limit karakter.';
+          }
+          if (url) {
+            final uri = Uri.tryParse(text);
+            if (uri == null ||
+                !['http', 'https'].contains(uri.scheme) ||
+                uri.host.isEmpty ||
+                RegExp(r'\s').hasMatch(text)) {
+              return 'Masukkan URL HTTP atau HTTPS yang valid.';
+            }
+          }
+          return null;
+        },
+      ),
     );
   }
 
-  void _resetForm() {
-    _formKey.currentState!.reset();
+  Future<void> _submit() async {
+    if (_busy || !_key.currentState!.validate()) return;
+    _key.currentState!.save();
 
-    setState(() {
-      _projectName = '';
-      _description = '';
-      _category = 'Web Development';
-      _technologies = '';
-      _projectLink = '';
-    });
-  }
+    final auth = context.read<AuthState>();
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
 
-  void _saveProject() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    try {
+      final allowed = await ensureLoggedIn(context);
+      if (!allowed || !mounted) return;
 
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Proyek berhasil ditambahkan!'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nama Proyek: $_projectName'),
-                Text('Deskripsi: $_description'),
-                Text('Kategori: $_category'),
-                Text('Teknologi: $_technologies'),
-                Text('Tautan: $_projectLink'),
-              ],
-            ),
-          ),
+      final project = Project(
+        title: _title,
+        description: _description,
+        techStack: _tech,
+        projectUrl: _url,
+        projectImageUrl: _image,
+      );
+      final saved = await api.createProject(project, token: auth.token!);
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Proyek tersimpan'),
+          content: Text('${saved.title}\n${saved.description}'),
           actions: [
             TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                _resetForm();
-              },
+              onPressed: () => Navigator.pop(dialogContext),
               child: const Text('OK'),
             ),
           ],
+        ),
+      );
+      if (mounted) _key.currentState!.reset();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        auth.clearSession();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Sesi berakhir. Silakan login kembali.'),
+          ),
         );
-      },
-    );
+        await ensureLoggedIn(context);
+        // Isian tetap ada. Pengguna bisa menekan Simpan lagi.
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan (${e.statusCode}): ${e.message}'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Gagal menghubungi atau membaca respons API.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add Project Form'),
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
-      ),
+      appBar: AppBar(title: const Text('Add Project Form')),
       drawer: const LeftDrawer(),
       body: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: TextFormField(
-                  decoration: _decoration('Nama Proyek', 'Nama Proyek'),
-                  onChanged: (value) {
-                    _projectName = value;
-                  },
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Nama proyek tidak boleh kosong!';
-                    }
-                    return null;
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: TextFormField(
-                  maxLines: 5,
-                  decoration: _decoration(
-                    'Deskripsi Proyek',
-                    'Deskripsi Proyek',
-                  ),
-                  onChanged: (value) {
-                    _description = value;
-                  },
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Deskripsi proyek tidak boleh kosong!';
-                    }
-                    return null;
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: DropdownButtonFormField<String>(
-                  initialValue: 'Web Development',
-                  isExpanded: true,
-                  decoration: _decoration(
-                    'Kategori Proyek',
-                    'Pilih kategori proyek',
-                  ),
-                  items: _categories.map((category) {
-                    return DropdownMenuItem<String>(
-                      value: category,
-                      child: Text(category),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() {
-                        _category = value;
-                      });
-                    }
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: TextFormField(
-                  decoration: _decoration(
-                    'Teknologi yang Digunakan',
-                    'Contoh: Flutter, Django, Figma',
-                  ),
-                  onChanged: (value) {
-                    _technologies = value;
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: TextFormField(
-                  keyboardType: TextInputType.url,
-                  decoration: _decoration(
-                    'Tautan Proyek',
-                    'URL Proyek (opsional)',
-                  ),
-                  onChanged: (value) {
-                    _projectLink = value;
-                  },
-                ),
-              ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.indigo,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: _saveProject,
-                    child: const Text('Save'),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        key: _key,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _field('Judul', (v) => _title = v, limit: 255),
+            _field('Deskripsi', (v) => _description = v, lines: 4),
+            _field('Teknologi', (v) => _tech = v, limit: 255),
+            _field(
+              'URL proyek (opsional)',
+              (v) => _url = v,
+              url: true,
+              limit: 200,
+            ),
+            _field(
+              'URL gambar (opsional)',
+              (v) => _image = v,
+              url: true,
+              limit: 500,
+            ),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(_busy ? 'Memproses…' : 'Simpan'),
+            ),
+          ],
         ),
       ),
     );
