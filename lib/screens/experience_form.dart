@@ -1,5 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:myportofolio_mobile/widgets/left_drawer.dart';
+import 'package:provider/provider.dart';
+
+import '../models/experience.dart';
+import '../services/api_client.dart';
+import '../services/auth_state.dart';
+import '../widgets/auth_guard.dart';
+import '../widgets/left_drawer.dart';
+import 'experience_list_screen.dart';
 
 class ExperienceFormPage extends StatefulWidget {
   const ExperienceFormPage({super.key});
@@ -11,7 +18,6 @@ class ExperienceFormPage extends StatefulWidget {
 class _ExperienceFormPageState extends State<ExperienceFormPage> {
   final _formKey = GlobalKey<FormState>();
 
-  // Nilai di sebelah kiri mengikuti choices pada model Django.
   static const _categories = {
     'internship': 'Internship',
     'research': 'Research',
@@ -27,11 +33,45 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
   String _urlGambar = '';
   DateTime? _tanggalMulai;
   DateTime? _tanggalSelesai;
+  bool _sedangMenyimpan = false;
 
   String _formatTanggal(DateTime tanggal) {
     final hari = tanggal.day.toString().padLeft(2, '0');
     final bulan = tanggal.month.toString().padLeft(2, '0');
     return '$hari/$bulan/${tanggal.year}';
+  }
+
+  String? _validasiPosisi(String? value) {
+    final posisi = (value ?? '').trim();
+
+    if (posisi.isEmpty) {
+      return 'Posisi wajib diisi.';
+    }
+    if (posisi.runes.length > 255) {
+      return 'Posisi maksimal 255 karakter.';
+    }
+    return null;
+  }
+
+  String? _validasiUrl(String? value) {
+    final teks = (value ?? '').trim();
+
+    if (teks.isEmpty) {
+      return null;
+    }
+    if (teks.runes.length > 200) {
+      return 'URL maksimal 200 karakter.';
+    }
+
+    final uri = Uri.tryParse(teks);
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        RegExp(r'\s').hasMatch(teks)) {
+      return 'Masukkan URL gambar lengkap dengan http:// atau https://.';
+    }
+
+    return null;
   }
 
   Widget _kolomTanggal({required bool untukMulai}) {
@@ -106,37 +146,96 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     );
   }
 
-  void _simpan() {
+  Future<void> _simpan() async {
     final form = _formKey.currentState!;
-    if (!form.validate()) return;
+    if (_sedangMenyimpan || !form.validate()) return;
 
     form.save();
     FocusScope.of(context).unfocus();
 
-    final selesai = _tanggalSelesai;
-    final ringkasan = [
-      'Posisi: $_posisi',
-      'Kategori: ${_categories[_kategori]}',
-      'Deskripsi: $_deskripsi',
-      'Tanggal mulai: ${_formatTanggal(_tanggalMulai!)}',
-      'Tanggal selesai: ${selesai == null ? "Masih berlangsung" : _formatTanggal(selesai)}',
-      'URL gambar: ${_urlGambar.isEmpty ? "Tidak diisi" : _urlGambar}',
-    ].join('\n\n');
+    final auth = context.read<AuthState>();
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
 
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Ringkasan pengalaman'),
-        scrollable: true,
-        content: Text(ringkasan),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Tutup'),
+    setState(() => _sedangMenyimpan = true);
+
+    try {
+      final bolehLanjut = await ensureLoggedIn(context);
+      if (!mounted || !bolehLanjut) return;
+
+      final token = auth.token;
+      if (token == null) return;
+
+      final pengalaman = Experience(
+        title: _posisi,
+        category: _kategori,
+        description: _deskripsi,
+        thumbnail: _urlGambar,
+        startedAt: _tanggalMulai!.toUtc(),
+        endedAt: _tanggalSelesai?.toUtc(),
+      );
+
+      final tersimpan = await api.createExperience(pengalaman, token: token);
+      if (!mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Pengalaman tersimpan'),
+          content: Text('${tersimpan.title} berhasil ditambahkan.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Lihat daftar'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ExperienceListScreen()),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+
+      if (e.statusCode == 401) {
+        auth.clearSession();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Sesi berakhir. Silakan login kembali.'),
           ),
-        ],
-      ),
-    );
+        );
+
+        // Setelah login, isian tetap ada dan pengguna bisa menekan Simpan lagi.
+        await ensureLoggedIn(context);
+      } else if (e.statusCode == 403) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Akun ini tidak memiliki izin menambah pengalaman.'),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan (${e.statusCode}): ${e.message}'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Gagal menghubungi atau membaca respons API.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _sedangMenyimpan = false);
+      }
+    }
   }
 
   @override
@@ -165,18 +264,8 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                     border: OutlineInputBorder(),
                   ),
                   textInputAction: TextInputAction.next,
+                  validator: _validasiPosisi,
                   onSaved: (value) => _posisi = (value ?? '').trim(),
-                  validator: (value) {
-                    final posisi = (value ?? '').trim();
-
-                    if (posisi.isEmpty) {
-                      return 'Posisi wajib diisi.';
-                    }
-                    if (posisi.runes.length > 255) {
-                      return 'Posisi maksimal 255 karakter.';
-                    }
-                    return null;
-                  },
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
@@ -192,8 +281,11 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       child: Text(entry.value),
                     );
                   }).toList(),
-                  onChanged: (_) {},
-                  onSaved: (value) => _kategori = value!,
+                  onChanged: (value) {
+                    if (value != null) {
+                      _kategori = value;
+                    }
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -204,13 +296,13 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                   ),
                   minLines: 3,
                   maxLines: 5,
-                  onSaved: (value) => _deskripsi = (value ?? '').trim(),
                   validator: (value) {
                     if ((value ?? '').trim().isEmpty) {
                       return 'Deskripsi wajib diisi.';
                     }
                     return null;
                   },
+                  onSaved: (value) => _deskripsi = (value ?? '').trim(),
                 ),
                 const SizedBox(height: 16),
                 _kolomTanggal(untukMulai: true),
@@ -225,28 +317,14 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                   ),
                   keyboardType: TextInputType.url,
                   autocorrect: false,
+                  validator: _validasiUrl,
                   onSaved: (value) => _urlGambar = (value ?? '').trim(),
-                  validator: (value) {
-                    final teks = (value ?? '').trim();
-                    if (teks.isEmpty) return null;
-
-                    if (teks.runes.length > 200) {
-                      return 'URL maksimal 200 karakter.';
-                    }
-
-                    final uri = Uri.tryParse(teks);
-                    if (uri == null ||
-                        !['http', 'https'].contains(uri.scheme) ||
-                        uri.host.isEmpty ||
-                        RegExp(r'\s').hasMatch(teks)) {
-                      return 'Masukkan URL gambar lengkap dengan http:// atau https://.';
-                    }
-
-                    return null;
-                  },
                 ),
                 const SizedBox(height: 24),
-                FilledButton(onPressed: _simpan, child: const Text('Simpan')),
+                FilledButton(
+                  onPressed: _sedangMenyimpan ? null : _simpan,
+                  child: Text(_sedangMenyimpan ? 'Menyimpan…' : 'Simpan'),
+                ),
               ],
             ),
           ),

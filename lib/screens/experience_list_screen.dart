@@ -50,7 +50,10 @@ class _ExperienceListScreenState extends State<ExperienceListScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text('Gagal memuat pengalaman.'),
-                  TextButton(onPressed: _reload, child: const Text('Coba lagi')),
+                  TextButton(
+                    onPressed: _reload,
+                    child: const Text('Coba lagi'),
+                  ),
                 ],
               ),
             );
@@ -66,7 +69,9 @@ class _ExperienceListScreenState extends State<ExperienceListScreen> {
                       children: [
                         SizedBox(
                           height: constraints.maxHeight,
-                          child: const Center(child: Text('Belum ada pengalaman.')),
+                          child: const Center(
+                            child: Text('Belum ada pengalaman.'),
+                          ),
                         ),
                       ],
                     ),

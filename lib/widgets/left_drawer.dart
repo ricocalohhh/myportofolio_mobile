@@ -72,7 +72,15 @@ class LeftDrawer extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.work_outline),
               title: const Text('Tambah Pengalaman'),
-              onTap: () => openPage(const ExperienceFormPage()),
+              onTap: () async {
+                scaffold.closeDrawer();
+                final allowed = await ensureLoggedIn(pageContext);
+                if (!allowed || !pageContext.mounted) return;
+                Navigator.pushReplacement(
+                  pageContext,
+                  MaterialPageRoute(builder: (_) => const ExperienceFormPage()),
+                );
+              },
             ),
             ListTile(
               leading: Icon(loggedIn ? Icons.logout : Icons.login),

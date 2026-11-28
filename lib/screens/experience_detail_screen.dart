@@ -28,7 +28,9 @@ class ExperienceDetailScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Text('Kategori: ${item.category}'),
           Text('Tanggal mulai: ${_date(item.startedAt)}'),
-          Text('Tanggal selesai: ${end == null ? "Masih berlangsung" : _date(end)}'),
+          Text(
+            'Tanggal selesai: ${end == null ? "Masih berlangsung" : _date(end)}',
+          ),
           const SizedBox(height: 12),
           Text(item.description),
           const SizedBox(height: 12),
@@ -45,8 +47,12 @@ class ExperienceDetailScreen extends StatelessWidget {
             const Text('URL gambar: Tidak diisi'),
           const Divider(),
           Text('Jumlah bintang: ${item.starCount}'),
-          Text('Ditandai oleh pengguna saat ini: ${item.isStarred ? "Ya" : "Tidak"}'),
-          Text('Pemberi bintang: ${item.starredByNames.isEmpty ? "—" : item.starredByNames}'),
+          Text(
+            'Ditandai oleh pengguna saat ini: ${item.isStarred ? "Ya" : "Tidak"}',
+          ),
+          Text(
+            'Pemberi bintang: ${item.starredByNames.isEmpty ? "—" : item.starredByNames}',
+          ),
           SelectableText('ID: ${item.id ?? "—"}'),
         ],
       ),

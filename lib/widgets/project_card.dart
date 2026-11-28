@@ -44,12 +44,13 @@ class ItemCard extends StatelessWidget {
               break;
 
             case 'Tambah Pengalaman':
+              final canAddExperience = await ensureLoggedIn(context);
+              if (!canAddExperience || !context.mounted) return;
               await Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const ExperienceFormPage()),
               );
               break;
-
             case 'Logout':
               await logoutWithFeedback(context);
               break;
