@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import '../models/project.dart';
+import '../models/experience.dart';
 
 class ApiException implements Exception {
   const ApiException(this.statusCode, this.message);
@@ -72,6 +73,40 @@ class ApiClient {
       );
     }
     return Project.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
+  Future<List<Experience>> getExperiences() async {
+    final response = await _client.get(
+      _uri('/api/v1/experience/'),
+      headers: _headers(),
+    );
+    _ensureSuccess(response);
+
+    final items = _decode(response) as List<dynamic>;
+    return items
+        .map((item) => Experience.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Experience> createExperience(
+    Experience experience, {
+    required String token,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/v1/experience/'),
+      headers: _headers(token: token, json: true),
+      body: jsonEncode(experience.toJson()),
+    );
+    _ensureSuccess(response);
+
+    if (response.statusCode != 201) {
+      throw ApiException(
+        response.statusCode,
+        'Respons pembuatan pengalaman tidak sesuai.',
+      );
+    }
+
+    return Experience.fromJson(_decode(response) as Map<String, dynamic>);
   }
 
   Future<String> obtainToken(String username, String password) async {
