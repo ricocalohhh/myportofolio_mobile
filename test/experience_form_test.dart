@@ -1,124 +1,172 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:myportofolio_mobile/main.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
-
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
+import 'package:myportofolio_mobile/screens/login_screen.dart';
 import 'package:myportofolio_mobile/services/api_client.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:provider/provider.dart';
 
+Future<void> tapVisible(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> isiKolom(WidgetTester tester, String label, String value) async {
+  final field = find.byWidgetPredicate(
+    (widget) => widget is TextField && widget.decoration?.labelText == label,
+  );
+  await tester.ensureVisible(field);
+  await tester.enterText(field, value);
+  await tester.pumpAndSettle();
+}
+
+Widget aplikasiUji({
+  required ApiClient api,
+  required Widget halaman,
+  String? token,
+}) {
+  return MultiProvider(
+    providers: [
+      Provider<ApiClient>.value(value: api),
+      ChangeNotifierProvider<AuthState>(
+        create: (_) => AuthState(api, initialToken: token),
+      ),
+    ],
+    child: MaterialApp(home: halaman),
+  );
+}
+
 void main() {
-  Future<void> tapVisible(WidgetTester tester, Finder target) async {
-    await tester.ensureVisible(target);
-    await tester.pumpAndSettle();
-    await tester.tap(target);
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> pilihMenuDrawer(WidgetTester tester, String label) async {
-    await tester.tap(find.byIcon(Icons.menu));
-    await tester.pumpAndSettle();
-
-    // Cari di dalam drawer karena kartu beranda memakai label yang sama.
-    final menu = find.descendant(
-      of: find.byType(Drawer),
-      matching: find.text(label),
-    );
-    await tapVisible(tester, menu);
-  }
-
-  testWidgets('Add Experience card opens the form and Back returns home', (
+  testWidgets('Tambah Pengalaman meminta login saat belum ada sesi', (
     tester,
   ) async {
     await tester.pumpWidget(const MyApp());
 
     await tapVisible(tester, find.text('Tambah Pengalaman'));
-    expect(find.byType(ExperienceFormPage), findsOneWidget);
+
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.byType(ExperienceFormPage), findsNothing);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.byType(ExperienceFormPage), findsNothing);
     expect(find.text('MyPortfolio'), findsOneWidget);
   });
 
-  testWidgets('Drawer opens Add Experience and Home', (tester) async {
-    await tester.pumpWidget(const MyApp());
+  testWidgets('Daftar pengalaman dapat dibaca tanpa token', (tester) async {
+    var jumlahGet = 0;
+    final api = ApiClient(
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/v1/experience/');
+        expect(request.headers['Authorization'], isNull);
+        jumlahGet++;
+        return http.Response('[]', 200);
+      }),
+    );
+    addTearDown(api.close);
 
-    await pilihMenuDrawer(tester, 'Tambah Pengalaman');
-    expect(find.byType(ExperienceFormPage), findsOneWidget);
+    await tester.pumpWidget(
+      aplikasiUji(api: api, halaman: const ExperienceListScreen()),
+    );
+    await tester.pumpAndSettle();
 
-    await pilihMenuDrawer(tester, 'Home');
-    expect(find.text('MyPortfolio'), findsOneWidget);
-    expect(find.byType(ExperienceFormPage), findsNothing);
+    expect(jumlahGet, 1);
+    expect(find.text('Belum ada pengalaman.'), findsOneWidget);
   });
 
-  testWidgets('Invalid input shows errors and valid input shows a summary', (
+  testWidgets('Form memvalidasi input, mengirim POST, lalu memuat daftar', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    // Buka form langsung agar tes ini khusus memeriksa validasi dan dialog.
-    final client = ApiClient();
-    addTearDown(client.close);
+    final requests = <http.Request>[];
+    final dataServer = <Map<String, dynamic>>[];
+
+    final api = ApiClient(
+      client: MockClient((request) async {
+        requests.add(request);
+
+        if (request.url.path != '/api/v1/experience/') {
+          return http.Response('Endpoint tidak ditemukan', 404);
+        }
+
+        if (request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final tersimpan = <String, dynamic>{
+            ...body,
+            'id': '00000000-0000-4000-8000-000000000001',
+            'star_count': 0,
+            'is_starred': false,
+            'starred_by_names': '',
+          };
+          dataServer.add(tersimpan);
+          return http.Response(jsonEncode(tersimpan), 201);
+        }
+
+        if (request.method == 'GET') {
+          return http.Response(jsonEncode(dataServer), 200);
+        }
+
+        return http.Response('Metode tidak didukung', 405);
+      }),
+    );
+    addTearDown(api.close);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<AuthState>(
-        create: (_) => AuthState(client),
-        child: const MaterialApp(home: ExperienceFormPage()),
+      aplikasiUji(
+        api: api,
+        token: 'token-uji',
+        halaman: const ExperienceFormPage(),
       ),
     );
 
-    Finder input(String label) => find.byWidgetPredicate(
-      (widget) => widget is TextField && widget.decoration?.labelText == label,
-    );
-
-    Future<void> isi(String label, String value) async {
-      final field = input(label);
-      await tester.ensureVisible(field);
-      await tester.enterText(field, value);
-      await tester.pumpAndSettle();
-    }
-
-    await isi('Posisi', '   ');
-    await isi('URL gambar (opsional)', 'bukan-url');
+    // Input tidak valid harus ditolak sebelum ada request ke server.
+    await isiKolom(tester, 'Posisi', '   ');
+    await isiKolom(tester, 'URL gambar (opsional)', 'bukan-url');
     await tapVisible(tester, find.text('Simpan'));
 
     expect(find.text('Posisi wajib diisi.'), findsOneWidget);
     expect(find.text('Deskripsi wajib diisi.'), findsOneWidget);
     expect(find.text('Tanggal mulai wajib diisi.'), findsOneWidget);
     expect(find.textContaining('Masukkan URL gambar'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(requests, isEmpty);
 
-    await isi('Posisi', 'Asisten Dosen');
-    await isi('Deskripsi', 'Mendampingi praktikum Flutter');
-    await isi('URL gambar (opsional)', 'https://example.com/logo.png');
-
-    // Pemilih pertama adalah tanggal mulai. Tanggal selesai boleh kosong.
+    // Lengkapi form. Tanggal selesai dan gambar boleh kosong.
+    await isiKolom(tester, 'Posisi', 'Engineer Uji');
+    await isiKolom(tester, 'Deskripsi', 'Merancang sistem kelistrikan');
+    await isiKolom(tester, 'URL gambar (opsional)', '');
     await tapVisible(tester, find.text('Pilih tanggal').first);
     await tapVisible(tester, find.text('OK'));
     await tapVisible(tester, find.text('Simpan'));
 
-    final dialog = find.byType(AlertDialog);
-    expect(dialog, findsOneWidget);
+    expect(find.text('Pengalaman tersimpan'), findsOneWidget);
+    expect(requests.map((r) => r.method).toList(), ['POST']);
 
-    final ringkasan = tester
-        .widget<Text>(
-          find.descendant(of: dialog, matching: find.textContaining('Posisi:')),
-        )
-        .data!;
+    final post = requests.single;
+    expect(post.headers['Authorization'], 'Token token-uji');
 
-    expect(ringkasan, contains('Posisi: Asisten Dosen'));
-    expect(ringkasan, contains('Kategori: Full-Time'));
-    expect(ringkasan, contains('Deskripsi: Mendampingi praktikum Flutter'));
-    expect(ringkasan, matches(RegExp(r'Tanggal mulai: \d{2}/\d{2}/\d{4}')));
-    expect(ringkasan, contains('Tanggal selesai: Masih berlangsung'));
-    expect(ringkasan, contains('URL gambar: https://example.com/logo.png'));
+    final body = jsonDecode(post.body) as Map<String, dynamic>;
+    expect(body['title'], 'Engineer Uji');
+    expect(body['description'], 'Merancang sistem kelistrikan');
+    expect(body['category'], 'full-time');
+    expect(DateTime.tryParse(body['started_at'] as String), isNotNull);
+    expect(body['ended_at'], isNull);
+    expect(body.containsKey('id'), isFalse);
 
-    await tapVisible(tester, find.text('Tutup'));
-    expect(dialog, findsNothing);
-    expect(find.byType(ExperienceFormPage), findsOneWidget);
-    expect(find.text('Asisten Dosen'), findsOneWidget);
+    await tapVisible(tester, find.text('Lihat daftar'));
+
+    expect(requests.map((r) => r.method).toList(), ['POST', 'GET']);
+    expect(find.byType(ExperienceListScreen), findsOneWidget);
+    expect(find.text('Engineer Uji'), findsOneWidget);
   });
 }
