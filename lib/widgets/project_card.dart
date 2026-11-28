@@ -5,6 +5,7 @@ import 'package:myportofolio_mobile/screens/experience_form.dart';
 
 import '../screens/project_list_screen.dart';
 import 'auth_guard.dart';
+import '../screens/experience_list_screen.dart';
 
 class ItemCard extends StatelessWidget {
   final ItemHomepage item;
@@ -20,6 +21,12 @@ class ItemCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
           switch (item.name) {
+            case 'Lihat Pengalaman':
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ExperienceListScreen()),
+              );
+              break;
             case 'Lihat Proyek':
               await Navigator.push(
                 context,

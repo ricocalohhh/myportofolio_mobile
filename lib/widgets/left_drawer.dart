@@ -5,6 +5,7 @@ import '../screens/experience_form.dart';
 import '../screens/menu.dart';
 import '../screens/project_form.dart';
 import '../screens/project_list_screen.dart';
+import '../screens/experience_list_screen.dart';
 import '../services/auth_state.dart';
 import 'auth_guard.dart';
 
@@ -62,6 +63,11 @@ class LeftDrawer extends StatelessWidget {
                   MaterialPageRoute(builder: (_) => const ProjectFormPage()),
                 );
               },
+            ),
+            ListTile(
+              leading: const Icon(Icons.work_history),
+              title: const Text('Lihat Pengalaman'),
+              onTap: () => openPage(const ExperienceListScreen()),
             ),
             ListTile(
               leading: const Icon(Icons.work_outline),
